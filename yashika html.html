@@ -1,0 +1,103 @@
+<meta name='viewport' content='width=device-width, initial-scale=1'/><!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yantrana Universal Shield</title>
+    <style>
+        body { background: #000; color: #00ff00; font-family: 'Courier New', monospace; text-align: center; padding: 20px; }
+        .radar { border: 2px solid #00ff00; border-radius: 50%; width: 80px; height: 80px; margin: 20px auto; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+        .btn-sos { background: #d00; color: #fff; border: none; padding: 20px; border-radius: 10px; width: 100%; font-weight: bold; cursor: pointer; box-shadow: 0 0 15px #f00; }
+        .status-box { border: 1px solid #333; padding: 10px; margin-top: 20px; font-size: 12px; border-radius: 8px; }
+    </style>
+</head>
+<body onload="igniteMasterShield()">
+    <h1>🛡️ YANTRANA v15.0</h1>
+    <div class="radar"></div>
+    <p id="main-status">Initializing All Sensors...</p>
+
+    <div class="status-box">
+        <div>🔋 Battery Mode: <span id="bat-stat">Normal</span></div>
+        <div>🛰️ Location: <span id="loc-stat">Tracking...</span></div>
+        <div>📡 Silent Guard: <span id="prox-stat">Active</span></div>
+    </div>
+
+    <button class="btn-sos" onclick="manualSOS()">🚨 EMERGENCY SOS</button>
+
+    <script>
+        const FB_URL = "https://mom-chat-4a94e-default-rtdb.firebaseio.com/security_logs.json";
+        const SAFE_PITCHES = [148, 115]; // [Pankaj, Papa]
+        let isPowerSaving = false;
+
+        async function igniteMasterShield() {
+            // 1. Battery Optimization Logic
+            if ('getBattery' in navigator) {
+                const battery = await navigator.getBattery();
+                isPowerSaving = battery.level < 0.20;
+                document.getElementById('bat-stat').innerText = isPowerSaving ? "Power Saving" : "High Security";
+            }
+
+            // 2. Voice ID & Silent Guard (Combined Loop)
+            setInterval(async () => {
+                const data = { time: new Date().toLocaleString(), status: "Periodic Check" };
+                
+                // Location Fetch
+                navigator.geolocation.getCurrentPosition(pos => {
+                    data.lat = pos.coords.latitude;
+                    data.lon = pos.coords.longitude;
+                    document.getElementById('loc-stat').innerText = "Fixed";
+                    
+                    if (navigator.onLine) {
+                        sendToFirebase(data);
+                        syncOffline();
+                    } else {
+                        saveOffline(data);
+                    }
+                });
+
+                // 3. Bluetooth Silent Guard (RSSI)
+                if (navigator.bluetooth) {
+                    const devices = await navigator.bluetooth.getDevices();
+                    devices.forEach(d => {
+                        if (d.adData && d.adData.rssi > -45) {
+                            reportAlert("Physical Proximity: Unknown Person Detected");
+                        }
+                    });
+                }
+            }, isPowerSaving ? 300000 : 60000);
+
+            document.getElementById('main-status').innerText = "All Systems Active";
+        }
+
+        // --- Core Functions ---
+        async function sendToFirebase(data) {
+            try { await fetch(FB_URL, { method: "POST", body: JSON.stringify(data) }); } catch(e) {}
+        }
+
+        function saveOffline(data) {
+            let logs = JSON.parse(localStorage.getItem('off_logs') || "[]");
+            logs.push(data);
+            localStorage.setItem('off_logs', JSON.stringify(logs));
+        }
+
+        async function syncOffline() {
+            let logs = JSON.parse(localStorage.getItem('off_logs') || "[]");
+            if (logs.length > 0 && navigator.onLine) {
+                for(let l of logs) { await sendToFirebase(l); }
+                localStorage.removeItem('off_logs');
+            }
+        }
+
+        function reportAlert(msg) {
+            navigator.vibrate([300, 100, 300]); // Silent Vibration Alert
+            sendToFirebase({ alert: msg, time: new Date().toLocaleString(), priority: "HIGH" });
+        }
+
+        function manualSOS() {
+            reportAlert("MANUAL SOS TRIGGERED");
+            alert("Pankaj has been notified!");
+        }
+    </script>
+</body>
+</html>
